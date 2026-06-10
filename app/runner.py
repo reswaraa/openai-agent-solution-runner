@@ -232,14 +232,30 @@ async def run_solution(
         obs.log_event("input_received", input=input_text)
 
         try:
+            first_call = True
             while True:
-                result = await runner(
-                    built.agent,
-                    next_input,
-                    session=session,
-                    context=context,
-                    max_turns=max_turns,
-                )
+                # On the FIRST call we pass session + context so the SDK can
+                # initialize conversation history and the runtime context. On
+                # RESUME we pass only the RunState — it already carries both,
+                # and re-passing `session=` would make the SDK re-emit the
+                # function call and lose the approval we just recorded on
+                # the state (infinite-approval loop). See the SDK's own
+                # `RunResult.to_state()` docstring for the canonical pattern.
+                if first_call:
+                    result = await runner(
+                        built.agent,
+                        next_input,
+                        session=session,
+                        context=context,
+                        max_turns=max_turns,
+                    )
+                    first_call = False
+                else:
+                    result = await runner(
+                        built.agent,
+                        next_input,
+                        max_turns=max_turns,
+                    )
                 interrupts = list(getattr(result, "interruptions", []) or [])
                 if not interrupts:
                     final = result.final_output
