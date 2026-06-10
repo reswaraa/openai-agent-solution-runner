@@ -16,7 +16,6 @@ from agents import Agent, FunctionTool
 from app.config_loader import load_solution
 from app.openai_agent_builder import (
     BuiltSolution,
-    OpenAIAgentSolutionBuilder,
     build_solution,
 )
 from app.outputs.incident_outputs import (

@@ -19,10 +19,6 @@ from app.guardrails.output_guardrails import build_output_guardrails
 from app.openai_agent_builder import build_solution
 from app.outputs.incident_outputs import IncidentResolutionOutput
 from app.runner import (
-    ApprovalDecision,
-    UnattendedApprovalError,
-    apply_decisions,
-    make_decider,
     run_solution,
 )
 from app.schemas import RuntimeContext
@@ -137,7 +133,6 @@ def test_subagent_called_logged_when_subagent_tool_invoked(tmp_path: Path) -> No
     built = build_solution(loaded, runtime_root=tmp_path)
 
     sub_tool = built.subagent_tools["sop_policy_checker"]
-    original = sub_tool.on_invoke_tool
 
     captured = {"called": False}
 
