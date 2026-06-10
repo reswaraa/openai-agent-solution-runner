@@ -181,10 +181,19 @@ def test_evaluation_adapter_resolves_dataset_path(loaded_solution) -> None:
 # ---------- guardrail skeleton ----------
 
 
-def test_guardrail_adapter_skeleton_returns_empty_lists(loaded_solution) -> None:
-    g = MockGuardrailAdapter(loaded_solution.config.guardrails)
-    assert g.build_input_guardrails() == []
-    assert g.build_output_guardrails() == []
+def test_guardrail_adapter_builds_configured_guardrails(loaded_solution, tmp_path: Path) -> None:
+    obs = MockObservabilityAdapter(tmp_path / "events.jsonl")
+    g = MockGuardrailAdapter(loaded_solution.config.guardrails, observability=obs)
+    input_guards = g.build_input_guardrails()
+    output_guards = g.build_output_guardrails()
+    tool_validators = g.build_tool_validators()
+    assert {ig.name for ig in input_guards} >= {"block_prompt_injection", "validate_ticket_id"}
+    assert {og.name for og in output_guards} >= {
+        "require_action_status",
+        "no_fake_action_claims",
+        "require_sop_basis",
+    }
+    assert len(tool_validators) >= 3
     assert "validate_ticket_id" in g.tool_validator_names()
 
 

@@ -85,15 +85,16 @@ class OpenAIAgentSolutionBuilder:
 
         knowledge = MockKnowledgeAdapter(config.knowledge, solution_dir)
         governance = MockGovernanceAdapter(config.tools)
-        guardrails = MockGuardrailAdapter(config.guardrails)
+        guardrails = MockGuardrailAdapter(config.guardrails, observability=observability)
         memory = MockMemoryAdapter(config.memory, base_dir=runtime_root)
         evaluation = MockEvaluationAdapter(config.evaluation, solution_dir)
 
+        configured_validators = guardrails.build_tool_validators()
         tool_registry = MockToolRegistry(
             governance=governance,
             knowledge=knowledge,
             observability=observability,
-            tool_validators=self._tool_validators,
+            tool_validators=list(self._tool_validators) + configured_validators,
         )
         all_tools = tool_registry.build_tools(config.tools)
 
