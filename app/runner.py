@@ -212,59 +212,66 @@ async def run_solution(
     """Run the built solution and drive the approval loop until completion."""
     runner: RunnerCallable = _runner or Runner.run  # type: ignore[assignment]
     decider = decider or make_decider(approval_mode, prompt_fn=prompt_fn)
-    obs = built.observability.with_context(request_id=request_id, session_id=session_id)
     session = built.session_factory(session_id)
 
     mode_value = (
         approval_mode.value if isinstance(approval_mode, ApprovalMode) else approval_mode
     )
-    obs.log_event("run_started", approval_mode=mode_value)
-    obs.log_event("input_received", input=input_text)
 
     approvals: list[ApprovalRecord] = []
     next_input: Any = input_text
 
-    try:
-        while True:
-            result = await runner(
-                built.agent,
-                next_input,
-                session=session,
-                context=context,
-                max_turns=max_turns,
-            )
-            interrupts = list(getattr(result, "interruptions", []) or [])
-            if not interrupts:
-                final = result.final_output
-                obs.log_event(
-                    "final_output",
-                    output_type=type(final).__name__ if final is not None else None,
-                )
-                obs.log_event("run_completed")
-                return RunOutcome(
-                    final_output=final,
-                    approvals=approvals,
-                    request_id=request_id,
-                    session_id=session_id,
-                    result=result,
-                )
+    # Push request_id/session_id onto the SHARED observability adapter so
+    # tool wrappers and subagent wrappers — which were built with that
+    # adapter — emit events tagged with this run's identifiers.
+    with built.observability.push_context(
+        request_id=request_id,
+        session_id=session_id,
+    ) as obs:
+        obs.log_event("run_started", approval_mode=mode_value)
+        obs.log_event("input_received", input=input_text)
 
-            state = result.to_state()
-            records = apply_decisions(state, interrupts, decider, observability=obs)
-            approvals.extend(records)
-            next_input = state
-    except Exception as exc:
-        obs.log_event(
-            "run_failed",
-            error=f"{type(exc).__name__}: {exc}",
-        )
-        raise
-    finally:
-        close = getattr(session, "close", None)
-        if callable(close):
-            maybe_coro = close()
-            if inspect.isawaitable(maybe_coro):
-                try:
-                    await maybe_coro
-                except Exception:
-                    pass
+        try:
+            while True:
+                result = await runner(
+                    built.agent,
+                    next_input,
+                    session=session,
+                    context=context,
+                    max_turns=max_turns,
+                )
+                interrupts = list(getattr(result, "interruptions", []) or [])
+                if not interrupts:
+                    final = result.final_output
+                    obs.log_event(
+                        "final_output",
+                        output_type=type(final).__name__ if final is not None else None,
+                    )
+                    obs.log_event("run_completed")
+                    return RunOutcome(
+                        final_output=final,
+                        approvals=approvals,
+                        request_id=request_id,
+                        session_id=session_id,
+                        result=result,
+                    )
+
+                state = result.to_state()
+                records = apply_decisions(state, interrupts, decider, observability=obs)
+                approvals.extend(records)
+                next_input = state
+        except Exception as exc:
+            obs.log_event(
+                "run_failed",
+                error=f"{type(exc).__name__}: {exc}",
+            )
+            raise
+        finally:
+            close = getattr(session, "close", None)
+            if callable(close):
+                maybe_coro = close()
+                if inspect.isawaitable(maybe_coro):
+                    try:
+                        await maybe_coro
+                    except Exception:
+                        pass

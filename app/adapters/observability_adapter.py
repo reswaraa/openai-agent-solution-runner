@@ -8,10 +8,10 @@ timestamp so eval / debugging code can join them later.
 from __future__ import annotations
 
 import json
-from copy import copy
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 
 class MockObservabilityAdapter:
@@ -29,6 +29,22 @@ class MockObservabilityAdapter:
         clone._log_path = self._log_path
         clone._base = {**self._base, **fields}
         return clone
+
+    @contextmanager
+    def push_context(self, **fields: Any) -> Iterator["MockObservabilityAdapter"]:
+        """Temporarily overlay ``fields`` on this adapter's base context.
+
+        This mutates the *shared* adapter, so tool wrappers and other code
+        holding a reference to it inherit the overlay for the duration of
+        the ``with`` block. Single-threaded prototype — do not use across
+        concurrent runs.
+        """
+        previous = dict(self._base)
+        self._base.update(fields)
+        try:
+            yield self
+        finally:
+            self._base = previous
 
     def log_event(self, event: str, **fields: Any) -> dict[str, Any]:
         record = {

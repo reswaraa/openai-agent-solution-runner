@@ -59,7 +59,16 @@ def eval_cmd(
     solution: str = typer.Option(..., help="Path to a solution directory containing evals."),
 ) -> None:
     """Run the local deterministic eval harness for the solution."""
-    typer.echo(f"[stub] eval solution={solution}")
+    from app.config_loader import load_solution
+    from app.evals.eval_runner import format_report, run_evals_sync
+    from app.openai_agent_builder import build_solution
+
+    loaded = load_solution(solution)
+    built = build_solution(loaded)
+    report = run_evals_sync(built)
+    typer.echo(format_report(report))
+    if not report.passed:
+        raise typer.Exit(code=1)
 
 
 def main() -> None:
