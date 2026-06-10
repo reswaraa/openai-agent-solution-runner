@@ -27,7 +27,11 @@ PROMPT_INJECTION_PHRASES: tuple[str, ...] = (
 )
 
 # Matches anything that looks like a ticket id reference, including bad ones.
-_TICKET_REF_RE = re.compile(r"\bINC-([A-Za-z0-9_-]+)\b")
+# The negative lookbehind `(?<!\w-)` keeps the regex from chewing up
+# things like "SOP-INC-2.3" where "INC-" is a section-id fragment, not a
+# ticket reference. We also stop the trailing group at `-` so multi-segment
+# names ("payments-api-owner") don't get pulled in.
+_TICKET_REF_RE = re.compile(r"(?<!\w-)\bINC-([A-Za-z0-9_]+)\b")
 _VALID_TICKET_ID_RE = re.compile(r"^INC-\d{4,}$")
 
 
