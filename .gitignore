@@ -5,6 +5,7 @@ venv/
 .env
 .runtime/logs/*.jsonl
 .runtime/sessions.db
+.runtime/
 *.egg-info/
 .pytest_cache/
 .ruff_cache/
