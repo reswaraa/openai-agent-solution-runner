@@ -15,6 +15,12 @@ import asyncio
 import uuid
 
 import typer
+from dotenv import load_dotenv
+
+# Load `.env` from the current working directory (or any parent) before
+# anything else touches `os.environ`. No-op when `.env` is absent, so
+# CI / test environments are unaffected.
+load_dotenv()
 
 DEFAULT_SOLUTION_DIR = "solutions/it_incident_resolution"
 DEMO_INPUTS = {

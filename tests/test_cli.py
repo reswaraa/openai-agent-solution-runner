@@ -55,7 +55,7 @@ def test_run_unknown_solution_path_exits_non_zero(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(
-    os.environ.get("OPENAI_API_KEY"),
+    bool(os.environ.get("OPENAI_API_KEY")),
     reason="this test asserts the no-API-key error path",
 )
 def test_demo_read_only_without_api_key_exits_with_clear_error() -> None:
