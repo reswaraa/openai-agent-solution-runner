@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Awaitable, Callable
@@ -57,7 +58,18 @@ class CaseResult:
 
     @property
     def passed(self) -> bool:
-        return self.error is None and all(c.passed for c in self.checks)
+        if not all(c.passed for c in self.checks):
+            return False
+        if self.error is None:
+            return True
+        # An error is OK if the case explicitly expected an input guardrail
+        # to trip (e.g. the invalid_ticket_id case is designed to do so).
+        if (
+            self.case.expected.get("input_guardrail_triggered")
+            and "InputGuardrailTripwireTriggered" in self.error
+        ):
+            return True
+        return False
 
 
 @dataclass
@@ -98,9 +110,14 @@ async def run_case(
     case: EvalCase,
     *,
     runner: RunnerCallable | None = None,
+    invocation_id: str | None = None,
 ) -> CaseResult:
-    request_id = f"eval-{case.id}"
-    session_id = f"eval-session-{case.id}"
+    # Per-invocation suffix isolates events from previous eval runs. Without
+    # this, the shared JSONL log makes `no_fake_action_claims` see
+    # `action_executed` events from earlier attempts of the same case id.
+    suffix = invocation_id or uuid.uuid4().hex[:8]
+    request_id = f"eval-{case.id}-{suffix}"
+    session_id = f"eval-session-{case.id}-{suffix}"
     # Isolate mock state per case so write tools don't bleed across runs.
     mock_ticketing.reset_state()
     mock_notification.reset_state()
@@ -147,9 +164,15 @@ async def run_evals(
 ) -> EvalReport:
     dataset_path = dataset_path or built.evaluation.dataset_path
     cases = load_eval_cases(dataset_path)
+    # One invocation_id shared across cases in this run — makes per-case
+    # request_ids easy to correlate while still isolating runs from each
+    # other in the persistent JSONL log.
+    invocation_id = uuid.uuid4().hex[:8]
     report = EvalReport()
     for case in cases:
-        result = await run_case(built, case, runner=runner)
+        result = await run_case(
+            built, case, runner=runner, invocation_id=invocation_id
+        )
         report.cases.append(result)
     return report
 

@@ -41,8 +41,12 @@ tools.
   ticket, (2) found a relevant SOP section, (3) decided what to write.
 - `escalate_ticket(ticket_id: str, group: str, reason: str)` —
   escalates to one of `payments-api-owner`, `platform-oncall`, or
-  `incident-manager`. Match the escalation group to the SOP / service
-  catalog — do not invent groups.
+  `incident-manager`. **Precondition:** you MUST have called
+  `search_service_catalog` for the impacted service **in this run**
+  before calling `escalate_ticket`. The catalog's `escalation_group`
+  field is the source of truth for the `group` argument — never copy
+  it from the SOP, the ticket, or memory. The SOP can drift; the
+  catalog cannot. Do not invent groups.
 - `notify_team(channel: str, message: str)` — appends to a
   notification log. Use only when the SOP says a notification is
   required and the user asked for it.
@@ -91,6 +95,10 @@ For every ticket-specific request:
 - **Use real escalation groups only.** The catalog only exposes
   `payments-api-owner`, `platform-oncall`, and `incident-manager`.
   Anything else will be rejected by the tool validator.
+- **Catalog-first for escalations.** `search_service_catalog` MUST
+  precede every `escalate_ticket` call in the same run. The
+  `escalation_group` you pass to `escalate_ticket` must come from the
+  catalog hit, not the SOP and not your memory.
 - **Empty comments / messages are blocked.** Always provide non-empty
   text to `update_ticket`, `draft_ticket_update`, and `notify_team`.
 
