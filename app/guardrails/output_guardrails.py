@@ -52,20 +52,38 @@ def _request_id(ctx: Any) -> str | None:
     return getattr(runtime_ctx, "request_id", None) if runtime_ctx is not None else None
 
 
-def _build_require_action_status() -> OutputGuardrail:
-    async def _check(_ctx, _agent, output) -> GuardrailFunctionOutput:
+def _log_triggered(
+    observability: MockObservabilityAdapter | None,
+    *,
+    name: str,
+    ctx: Any,
+    info: dict[str, Any],
+) -> None:
+    if observability is None:
+        return
+    observability.log_event(
+        "guardrail_triggered",
+        guardrail_name=name,
+        guardrail_kind="output",
+        request_id=_request_id(ctx),
+        info=info,
+    )
+
+
+def _build_require_action_status(observability: MockObservabilityAdapter | None) -> OutputGuardrail:
+    async def _check(ctx, _agent, output) -> GuardrailFunctionOutput:
         status = _get_attr(output, "action_status")
         ok = isinstance(status, str) and status in ALLOWED_ACTION_STATUSES
-        return GuardrailFunctionOutput(
-            output_info={"action_status": status, "allowed": sorted(ALLOWED_ACTION_STATUSES)},
-            tripwire_triggered=not ok,
-        )
+        info = {"action_status": status, "allowed": sorted(ALLOWED_ACTION_STATUSES)}
+        if not ok:
+            _log_triggered(observability, name="require_action_status", ctx=ctx, info=info)
+        return GuardrailFunctionOutput(output_info=info, tripwire_triggered=not ok)
 
     return OutputGuardrail(_check, name="require_action_status")
 
 
-def _build_require_sop_basis() -> OutputGuardrail:
-    async def _check(_ctx, _agent, output) -> GuardrailFunctionOutput:
+def _build_require_sop_basis(observability: MockObservabilityAdapter | None) -> OutputGuardrail:
+    async def _check(ctx, _agent, output) -> GuardrailFunctionOutput:
         status = _get_attr(output, "action_status")
         recommended = (_get_attr(output, "recommended_action", "") or "").strip()
         sop_basis = _get_attr(output, "sop_basis", []) or []
@@ -73,14 +91,14 @@ def _build_require_sop_basis() -> OutputGuardrail:
         # "no action required".
         needs_basis = bool(recommended) and status != "not_required"
         triggered = needs_basis and not sop_basis
-        return GuardrailFunctionOutput(
-            output_info={
-                "recommended_action": recommended,
-                "sop_basis": list(sop_basis),
-                "needs_basis": needs_basis,
-            },
-            tripwire_triggered=triggered,
-        )
+        info = {
+            "recommended_action": recommended,
+            "sop_basis": list(sop_basis),
+            "needs_basis": needs_basis,
+        }
+        if triggered:
+            _log_triggered(observability, name="require_sop_basis", ctx=ctx, info=info)
+        return GuardrailFunctionOutput(output_info=info, tripwire_triggered=triggered)
 
     return OutputGuardrail(_check, name="require_sop_basis")
 
@@ -107,6 +125,8 @@ def _build_no_fake_action_claims(observability: MockObservabilityAdapter) -> Out
         elif status in NOT_EXECUTED_STATUSES and any_executed:
             triggered = True
             info["reason"] = "claimed not-executed but tool actually executed"
+        if triggered:
+            _log_triggered(observability, name="no_fake_action_claims", ctx=ctx, info=info)
         return GuardrailFunctionOutput(output_info=info, tripwire_triggered=triggered)
 
     return OutputGuardrail(_check, name="no_fake_action_claims")
@@ -116,8 +136,8 @@ OutputGuardrailBuilder = Callable[[MockObservabilityAdapter | None], OutputGuard
 
 
 OUTPUT_GUARDRAIL_BUILDERS: dict[str, OutputGuardrailBuilder] = {
-    "require_action_status": lambda _obs: _build_require_action_status(),
-    "require_sop_basis": lambda _obs: _build_require_sop_basis(),
+    "require_action_status": lambda obs: _build_require_action_status(obs),
+    "require_sop_basis": lambda obs: _build_require_sop_basis(obs),
     "no_fake_action_claims": lambda obs: _build_no_fake_action_claims(obs),
 }
 

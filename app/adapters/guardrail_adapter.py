@@ -39,7 +39,7 @@ class MockGuardrailAdapter:
         return self._config
 
     def build_input_guardrails(self) -> list[InputGuardrail]:
-        return build_input_guardrails(list(self._config.input))
+        return build_input_guardrails(list(self._config.input), self._observability)
 
     def build_output_guardrails(self) -> list[OutputGuardrail]:
         return build_output_guardrails(list(self._config.output), self._observability)

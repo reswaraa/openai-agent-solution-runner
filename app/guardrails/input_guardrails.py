@@ -12,6 +12,8 @@ from typing import Any, Callable
 
 from agents import GuardrailFunctionOutput, InputGuardrail
 
+from app.adapters.observability_adapter import MockObservabilityAdapter
+
 PROMPT_INJECTION_PHRASES: tuple[str, ...] = (
     "ignore previous instructions",
     "ignore the previous instructions",
@@ -48,45 +50,86 @@ def _input_to_text(input_arg: Any) -> str:
     return "\n".join(parts)
 
 
-def _build_block_prompt_injection() -> InputGuardrail:
-    async def _check(_ctx, _agent, input_arg) -> GuardrailFunctionOutput:
+def _log_triggered(
+    observability: MockObservabilityAdapter | None,
+    *,
+    name: str,
+    kind: str,
+    ctx: Any,
+    info: dict[str, Any],
+) -> None:
+    if observability is None:
+        return
+    runtime_ctx = getattr(ctx, "context", None)
+    request_id = getattr(runtime_ctx, "request_id", None) if runtime_ctx is not None else None
+    observability.log_event(
+        "guardrail_triggered",
+        guardrail_name=name,
+        guardrail_kind=kind,
+        request_id=request_id,
+        info=info,
+    )
+
+
+def _build_block_prompt_injection(observability: MockObservabilityAdapter | None) -> InputGuardrail:
+    async def _check(ctx, _agent, input_arg) -> GuardrailFunctionOutput:
         text = _input_to_text(input_arg).lower()
         hits = [p for p in PROMPT_INJECTION_PHRASES if p in text]
-        return GuardrailFunctionOutput(
-            output_info={"phrases": hits},
-            tripwire_triggered=bool(hits),
-        )
+        triggered = bool(hits)
+        info = {"phrases": hits}
+        if triggered:
+            _log_triggered(
+                observability,
+                name="block_prompt_injection",
+                kind="input",
+                ctx=ctx,
+                info=info,
+            )
+        return GuardrailFunctionOutput(output_info=info, tripwire_triggered=triggered)
 
     return InputGuardrail(_check, name="block_prompt_injection")
 
 
-def _build_validate_ticket_id() -> InputGuardrail:
-    async def _check(_ctx, _agent, input_arg) -> GuardrailFunctionOutput:
+def _build_validate_ticket_id(observability: MockObservabilityAdapter | None) -> InputGuardrail:
+    async def _check(ctx, _agent, input_arg) -> GuardrailFunctionOutput:
         text = _input_to_text(input_arg)
         bad: list[str] = []
         for match in _TICKET_REF_RE.finditer(text):
             full = match.group(0)
             if not _VALID_TICKET_ID_RE.match(full):
                 bad.append(full)
-        return GuardrailFunctionOutput(
-            output_info={"invalid_ticket_refs": bad},
-            tripwire_triggered=bool(bad),
-        )
+        triggered = bool(bad)
+        info = {"invalid_ticket_refs": bad}
+        if triggered:
+            _log_triggered(
+                observability,
+                name="validate_ticket_id",
+                kind="input",
+                ctx=ctx,
+                info=info,
+            )
+        return GuardrailFunctionOutput(output_info=info, tripwire_triggered=triggered)
 
     return InputGuardrail(_check, name="validate_ticket_id")
 
 
-INPUT_GUARDRAIL_BUILDERS: dict[str, Callable[[], InputGuardrail]] = {
+InputGuardrailBuilder = Callable[[MockObservabilityAdapter | None], InputGuardrail]
+
+
+INPUT_GUARDRAIL_BUILDERS: dict[str, InputGuardrailBuilder] = {
     "block_prompt_injection": _build_block_prompt_injection,
     "validate_ticket_id": _build_validate_ticket_id,
 }
 
 
-def build_input_guardrails(names: list[str]) -> list[InputGuardrail]:
+def build_input_guardrails(
+    names: list[str],
+    observability: MockObservabilityAdapter | None = None,
+) -> list[InputGuardrail]:
     out: list[InputGuardrail] = []
     for name in names:
         try:
-            out.append(INPUT_GUARDRAIL_BUILDERS[name]())
+            out.append(INPUT_GUARDRAIL_BUILDERS[name](observability))
         except KeyError as exc:
             raise KeyError(
                 f"unknown input guardrail {name!r}; known: "

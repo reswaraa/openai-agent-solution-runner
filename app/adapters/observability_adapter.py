@@ -53,6 +53,21 @@ class MockObservabilityAdapter:
                 events.append(json.loads(line))
         return events
 
+    def read_events_for_request(self, request_id: str) -> list[dict[str, Any]]:
+        return [e for e in self.read_events() if e.get("request_id") == request_id]
+
+    def events_by_type(
+        self,
+        event_type: str,
+        *,
+        request_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        events = self.read_events_for_request(request_id) if request_id else self.read_events()
+        return [e for e in events if e.get("event") == event_type]
+
+    def tool_calls_for(self, request_id: str) -> list[dict[str, Any]]:
+        return self.events_by_type("tool_called", request_id=request_id)
+
     def truncate(self) -> None:
         """Reset the log file. Useful between demos/tests."""
         self._log_path.write_text("", encoding="utf-8")

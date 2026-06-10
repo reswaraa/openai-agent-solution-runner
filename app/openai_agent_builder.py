@@ -103,6 +103,7 @@ class OpenAIAgentSolutionBuilder:
             all_tools=all_tools,
             prompts=prompts,
             model=resolved_model,
+            observability=observability,
         )
 
         main_tools = list(all_tools.values()) + list(subagent_tools.values())
@@ -166,6 +167,7 @@ class OpenAIAgentSolutionBuilder:
         all_tools: dict[str, FunctionTool],
         prompts: MockPromptRegistry,
         model: str,
+        observability: MockObservabilityAdapter,
     ) -> tuple[dict[str, Agent], dict[str, FunctionTool]]:
         subagent_agents: dict[str, Agent] = {}
         subagent_tools: dict[str, FunctionTool] = {}
@@ -187,6 +189,12 @@ class OpenAIAgentSolutionBuilder:
                 # subagents are read-only in v1; never gate them with approval.
                 needs_approval=False,
             )
+            _wrap_subagent_tool_with_logging(
+                sub_tool,
+                subagent_name=sub.name,
+                tool_name=sub.tool_name,
+                observability=observability,
+            )
             subagent_agents[sub.name] = sub_agent
             subagent_tools[sub.tool_name] = sub_tool
         return subagent_agents, subagent_tools
@@ -201,3 +209,42 @@ def build_solution(
     return OpenAIAgentSolutionBuilder(tool_validators=tool_validators).build(
         loaded, runtime_root=runtime_root
     )
+
+
+def _wrap_subagent_tool_with_logging(
+    tool: FunctionTool,
+    *,
+    subagent_name: str,
+    tool_name: str,
+    observability: MockObservabilityAdapter,
+) -> None:
+    """Wrap ``tool.on_invoke_tool`` so the runtime sees subagent invocations."""
+    original = tool.on_invoke_tool
+
+    async def _wrapped(context: Any, input_str: str) -> Any:
+        observability.log_event(
+            "subagent_called",
+            subagent_name=subagent_name,
+            tool_name=tool_name,
+            input=input_str,
+        )
+        try:
+            result = await original(context, input_str)
+        except Exception as exc:
+            observability.log_event(
+                "subagent_completed",
+                subagent_name=subagent_name,
+                tool_name=tool_name,
+                status="error",
+                error=f"{type(exc).__name__}: {exc}",
+            )
+            raise
+        observability.log_event(
+            "subagent_completed",
+            subagent_name=subagent_name,
+            tool_name=tool_name,
+            status="ok",
+        )
+        return result
+
+    tool.on_invoke_tool = _wrapped  # type: ignore[method-assign]
