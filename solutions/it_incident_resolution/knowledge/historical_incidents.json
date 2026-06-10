@@ -1,1 +1,66 @@
-[]
+[
+  {
+    "case_id": "HIST-001",
+    "service": "payments-api",
+    "symptoms": ["high latency", "cache hit ratio drop"],
+    "root_cause": "cache saturation after deploy",
+    "resolution": "escalated to payments-api-owner and cleared cache pressure",
+    "sop_refs": ["SOP-INC-2.3", "SOP-INC-4.1"]
+  },
+  {
+    "case_id": "HIST-002",
+    "service": "payments-api",
+    "symptoms": ["error rate spike", "5xx from upstream"],
+    "root_cause": "upstream auth provider latency",
+    "resolution": "rolled back recent change and notified auth-platform",
+    "sop_refs": ["SOP-INC-3.0", "SOP-INC-4.0"]
+  },
+  {
+    "case_id": "HIST-003",
+    "service": "user-auth-service",
+    "symptoms": ["token validation failures", "elevated 401 responses"],
+    "root_cause": "signing key rotation lag on a replica",
+    "resolution": "forced replica refresh and updated key rotation cron",
+    "sop_refs": ["SOP-INC-2.0", "SOP-INC-4.0"]
+  },
+  {
+    "case_id": "HIST-004",
+    "service": "notification-service",
+    "symptoms": ["SMTP queue backlog", "delayed alert delivery"],
+    "root_cause": "third-party SMTP provider degradation",
+    "resolution": "switched to backup provider and notified messaging-team",
+    "sop_refs": ["SOP-INC-3.0"]
+  },
+  {
+    "case_id": "HIST-005",
+    "service": "data-platform",
+    "symptoms": ["batch pipeline lag", "warehouse compute saturation"],
+    "root_cause": "warehouse compute throttling under peak load",
+    "resolution": "scaled warehouse compute and escalated to data-platform-team",
+    "sop_refs": ["SOP-INC-4.0"]
+  },
+  {
+    "case_id": "HIST-006",
+    "service": "payments-api",
+    "symptoms": ["database connection pool exhaustion", "elevated 503s"],
+    "root_cause": "long-running analytical query starved the pool",
+    "resolution": "killed offending query and added pool guardrail",
+    "sop_refs": ["SOP-INC-2.0", "SOP-INC-3.0"]
+  },
+  {
+    "case_id": "HIST-007",
+    "service": "user-auth-service",
+    "symptoms": ["rate limit misconfiguration", "auth requests dropped"],
+    "root_cause": "deploy lowered rate limit by an order of magnitude",
+    "resolution": "rolled back rate limit and notified platform-oncall",
+    "sop_refs": ["SOP-INC-4.0", "SOP-INC-5.0"]
+  },
+  {
+    "case_id": "HIST-008",
+    "service": "notification-service",
+    "symptoms": ["templating service errors", "alert formatting failures"],
+    "root_cause": "templating service deployed broken schema",
+    "resolution": "rolled forward template fix and notified messaging-team",
+    "sop_refs": ["SOP-INC-3.0"]
+  }
+]
