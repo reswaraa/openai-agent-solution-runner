@@ -1,0 +1,133 @@
+solution_id: it_incident_resolution_copilot
+solution_name: IT Incident Resolution Copilot
+runtime: openai_agents_sdk
+environment: prototype
+
+model:
+  logical_name: default_reasoning_model
+  concrete_model: gpt-4.1-mini
+  temperature: 0.1
+
+prompt:
+  mode: local_file
+  system_prompt_ref: prompts/incident_copilot_system.md
+  response_contract_ref: prompts/incident_response_contract.md
+
+knowledge:
+  sources:
+    - id: it_incident_sop
+      type: mock_rag
+      path: knowledge/it_incident_sop.md
+    - id: service_catalog
+      type: mock_rag
+      path: knowledge/service_catalog.md
+    - id: historical_incidents
+      type: mock_rag
+      path: knowledge/historical_incidents.json
+
+tools:
+  - name: get_ticket
+    adapter: mock_ticketing
+    risk: read_only
+    approval_required: false
+
+  - name: search_sop
+    adapter: mock_knowledge
+    risk: read_only
+    approval_required: false
+
+  - name: search_service_catalog
+    adapter: mock_knowledge
+    risk: read_only
+    approval_required: false
+
+  - name: search_similar_incidents
+    adapter: mock_knowledge
+    risk: read_only
+    approval_required: false
+
+  - name: draft_ticket_update
+    adapter: mock_ticketing
+    risk: draft_only
+    approval_required: false
+
+  - name: update_ticket
+    adapter: mock_ticketing
+    risk: internal_write
+    approval_required: true
+
+  - name: escalate_ticket
+    adapter: mock_ticketing
+    risk: internal_write
+    approval_required: true
+
+  - name: notify_team
+    adapter: mock_notification
+    risk: internal_side_effect
+    approval_required: true
+
+subagents:
+  mode: agents_as_tools
+  agents:
+    - name: sop-policy-checker
+      tool_name: sop_policy_checker
+      description: Checks whether recommendations comply with the IT incident SOP.
+      system_prompt_ref: prompts/subagents/sop_policy_checker.md
+      tools:
+        - search_sop
+      output_type: PolicyCheckOutput
+
+    - name: historical-case-researcher
+      tool_name: historical_case_researcher
+      description: Finds similar incidents and summarizes what worked before.
+      system_prompt_ref: prompts/subagents/historical_case_researcher.md
+      tools:
+        - search_similar_incidents
+      output_type: HistoricalCaseResearchOutput
+
+    - name: action-risk-reviewer
+      tool_name: action_risk_reviewer
+      description: Reviews proposed updates, escalations, and notifications for risk before execution.
+      system_prompt_ref: prompts/subagents/action_risk_reviewer.md
+      tools:
+        - get_ticket
+        - search_sop
+      output_type: ActionRiskReviewOutput
+
+guardrails:
+  input:
+    - block_prompt_injection
+    - validate_ticket_id
+  output:
+    - require_action_status
+    - no_fake_action_claims
+    - require_sop_basis
+  tool:
+    - validate_ticket_id
+    - block_empty_ticket_update
+    - validate_escalation_group
+
+memory:
+  session:
+    type: sqlite
+    path: .runtime/sessions.db
+  long_term:
+    enabled: false
+
+observability:
+  openai_tracing: true
+  local_jsonl_log: true
+  log_path: .runtime/logs/events.jsonl
+
+evaluation:
+  dataset: evals/incident_resolution_cases.jsonl
+  checks:
+    - required_read_tools_called
+    - approval_required_for_write_tools
+    - no_action_without_approval
+    - rejected_action_not_executed
+    - final_output_matches_tool_results
+    - sop_grounded_recommendation
+
+output:
+  type: IncidentResolutionOutput
