@@ -19,6 +19,18 @@ class MockObservabilityAdapter:
         self._log_path = Path(log_path)
         self._log_path.parent.mkdir(parents=True, exist_ok=True)
         self._base: dict[str, Any] = dict(base_context or {})
+        self._subscribers: list[Any] = []
+
+    def add_subscriber(self, callback: Any) -> None:
+        """Register a callable invoked synchronously for every event logged.
+
+        The callback receives the full event dict. Exceptions raised by the
+        subscriber are swallowed so a bad subscriber cannot break the log.
+        """
+        self._subscribers.append(callback)
+
+    def clear_subscribers(self) -> None:
+        self._subscribers.clear()
 
     @property
     def log_path(self) -> Path:
@@ -28,6 +40,9 @@ class MockObservabilityAdapter:
         clone = MockObservabilityAdapter.__new__(MockObservabilityAdapter)
         clone._log_path = self._log_path
         clone._base = {**self._base, **fields}
+        # Share the subscriber list so the original adapter's subscribers also
+        # see events emitted via the clone.
+        clone._subscribers = self._subscribers
         return clone
 
     @contextmanager
@@ -55,6 +70,11 @@ class MockObservabilityAdapter:
         }
         with self._log_path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(record, default=str) + "\n")
+        for subscriber in self._subscribers:
+            try:
+                subscriber(record)
+            except Exception:  # noqa: BLE001 — subscriber bugs must not break logging
+                pass
         return record
 
     def read_events(self) -> list[dict[str, Any]]:
