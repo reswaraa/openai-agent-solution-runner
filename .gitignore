@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+.runtime/logs/*.jsonl
+.runtime/sessions.db
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.DS_Store
+.claude/
